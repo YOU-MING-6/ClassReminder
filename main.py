@@ -1,6 +1,5 @@
 """ClassEndTool — 极简屏幕顶端平滑进度条提醒。
-
-全黑底、纯白进度。进度条从 100% 平滑递减至 0%，倒计时结束后隐藏。
+全黑底、纯白进度。鼠标穿透；进度条从 100% 平滑递减至 0%，倒计时结束后隐藏。
 """
 
 from __future__ import annotations
@@ -18,14 +17,13 @@ from PySide6.QtWidgets import QApplication, QWidget
 # ══════════════════════════════════════════════════════════════════════════════
 
 CLASS_END_TIMES = [
-    "15:50",
-    "15:52",
-    "15:54",
-    "15:56",
-    "15:58",
+    "07:25",
+    "08:40", "09:30", "10:20", "11:15","12:05",
+    "14:45", "15:30", "16:20", "17:15",
+    "19:20", "19:45", "20:30", "21:20", "22:25",
 ]
 
-BAR_HEIGHT = 4           # 进度条粗细
+BAR_HEIGHT = 3           # 进度条粗细
 ANIM_MS = 300            # 淡入淡出时间
 FPS = 60                 # 刷新率，60帧绝对平滑
 
@@ -82,6 +80,9 @@ class TopProgressWindow(QWidget):
         )
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
+        
+        # 鼠标穿透，不拦截任何鼠标操作
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
 
         # 铺满屏幕宽度，紧贴顶部
         screen = QGuiApplication.primaryScreen()
