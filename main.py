@@ -1,7 +1,6 @@
-"""ClassEndTool — 极简屏幕顶端进度条提醒。
+"""ClassEndTool — 极简屏幕顶端平滑进度条提醒。
 
-启动后静默运行，检测到距离下课时间点小于 --time 秒时，在屏幕最顶端显示一根进度条。
-倒计时结束后，进度条自动隐藏。
+全黑底、纯白进度。进度条从 100% 平滑递减至 0%，倒计时结束后隐藏。
 """
 
 from __future__ import annotations
@@ -11,37 +10,66 @@ import sys
 from datetime import datetime
 
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation, Qt, QTimer
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QColor, QGuiApplication, QPainter
 from PySide6.QtWidgets import QApplication, QWidget
-from qfluentwidgets import (
-    ProgressBar,
-    Theme,
-    setTheme,
-    setThemeColor,
-)
-from qframelesswindow.utils import getSystemAccentColor
 
 # ══════════════════════════════════════════════════════════════════════════════
-# 1. 配置区 —— 在此修改全天的下课时间点
+# 1. 配置区
 # ══════════════════════════════════════════════════════════════════════════════
 
-# 请确保时间格式为 "HH:MM" (24小时制)
 CLASS_END_TIMES = [
-    "15:30",
-    "15:34",
-    "15:38",
+    "15:50",
+    "15:52",
+    "15:54",
+    "15:56",
+    "15:58",
 ]
 
-BAR_HEIGHT = 4           # 进度条线的粗细（像素）
-ANIM_MS = 300            # 显示/隐藏动画的持续时间 (毫秒)
+BAR_HEIGHT = 4           # 进度条粗细
+ANIM_MS = 300            # 淡入淡出时间
+FPS = 60                 # 刷新率，60帧绝对平滑
+
 
 # ══════════════════════════════════════════════════════════════════════════════
-# 2. UI 界面 —— 纯进度条细线
+# 2. 纯手写平滑进度条（黑底白条）
 # ══════════════════════════════════════════════════════════════════════════════
 
-class TopProgressBar(QWidget):
-    """紧贴屏幕顶端的极简进度条。"""
+class SmoothProgressBar(QWidget):
+    """通过 QPainter 直接绘制，不受任何 UI 库控件限制，绝对平滑。"""
 
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._progress = 1.0  # 进度值 0.0 ~ 1.0
+        self._bg_color = QColor(0, 0, 0)       # 背景黑
+        self._fg_color = QColor(255, 255, 255) # 进度白
+
+    def setProgress(self, progress: float):
+        # 限制在 0.0 到 1.0 之间
+        self._progress = max(0.0, min(1.0, progress))
+        self.update() # 触发重绘
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+
+        # 1. 绘制黑色背景铺满
+        painter.setBrush(self._bg_color)
+        painter.drawRect(self.rect())
+
+        # 2. 绘制白色进度条
+        if self._progress > 0:
+            painter.setBrush(self._fg_color)
+            # 计算当前进度的实际像素宽度
+            width = int(self.width() * self._progress)
+            painter.drawRect(0, 0, width, self.height())
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# 3. 顶层悬浮窗口
+# ══════════════════════════════════════════════════════════════════════════════
+
+class TopProgressWindow(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self._init_window()
@@ -55,7 +83,7 @@ class TopProgressBar(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
 
-        # 获取主屏幕尺寸，铺满整个屏幕宽度，紧贴顶部
+        # 铺满屏幕宽度，紧贴顶部
         screen = QGuiApplication.primaryScreen()
         if screen:
             geo = screen.geometry()
@@ -64,25 +92,15 @@ class TopProgressBar(QWidget):
             self.setFixedSize(1920, BAR_HEIGHT)
 
     def _init_content(self) -> None:
-        # 直接使用 QFluentWidgets 的进度条，使其铺满整个窗口
-        self.progress_bar = ProgressBar(self)
+        self.progress_bar = SmoothProgressBar(self)
         self.progress_bar.setGeometry(0, 0, self.width(), self.height())
-        self.progress_bar.setValue(0)
 
-    def update_content(self, remaining: int, total: int) -> None:
-        """更新进度 (0-100)"""
-        progress = int((1 - (remaining / total)) * 100) if total > 0 else 100
-        self.progress_bar.setValue(max(0, min(100, progress)))
-
-    # ---------- 动画 ----------
     def show_with_anim(self) -> None:
         if self.isVisible():
             self.raise_()
             return
-
         self.setWindowOpacity(0.0)
         self.show()
-        
         self._anim = QPropertyAnimation(self, b"windowOpacity", self)
         self._anim.setDuration(ANIM_MS)
         self._anim.setStartValue(0.0)
@@ -93,7 +111,6 @@ class TopProgressBar(QWidget):
     def hide_with_anim(self) -> None:
         if not self.isVisible():
             return
-            
         self._anim = QPropertyAnimation(self, b"windowOpacity", self)
         self._anim.setDuration(ANIM_MS)
         self._anim.setStartValue(self.windowOpacity())
@@ -104,85 +121,77 @@ class TopProgressBar(QWidget):
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# 3. 控制器 —— 后台时间调度与逻辑
+# 4. 后台时间调度器（核心平滑逻辑）
 # ══════════════════════════════════════════════════════════════════════════════
 
 class TimeScheduler(QWidget):
-    """负责每秒检测时间，控制进度条显示与隐藏。"""
-
     def __init__(self, advance_seconds: int) -> None:
         super().__init__()
         self.advance_seconds = advance_seconds
         
-        # 解析内置时间点
+        # 解析今天的下课时间
         today = datetime.now().date()
         self.end_datetimes = [
             datetime.combine(today, datetime.strptime(t, "%H:%M").time())
             for t in CLASS_END_TIMES
         ]
 
-        self.progress_window = TopProgressBar()
+        self.window = TopProgressWindow()
         self._is_showing = False
+        self._active_end_time = None
 
-        # 启动每秒触发的定时器
-        self.timer = QTimer(self)
-        self.timer.timeout.connect(self._on_tick)
-        self.timer.start(1000)
-        
-        self._on_tick()
+        # 高频刷新定时器（约 16ms 一次，实现 60帧 丝滑动画）
+        self.render_timer = QTimer(self)
+        self.render_timer.setInterval(int(1000 / FPS)) 
+        self.render_timer.timeout.connect(self._on_render)
+        self.render_timer.start()
 
-    def _on_tick(self) -> None:
+    def _on_render(self) -> None:
         now = datetime.now()
+
+        # 如果当前没有处于提醒区间，寻找是否进入了新的区间
+        if not self._is_showing:
+            for end_time in self.end_datetimes:
+                delta = (end_time - now).total_seconds()
+                if 0 < delta <= self.advance_seconds:
+                    self._active_end_time = end_time
+                    self._is_showing = True
+                    self.window.show_with_anim()
+                    break
         
-        active_end_time = None
-        for end_time in self.end_datetimes:
-            delta = (end_time - now).total_seconds()
-            if 0 < delta <= self.advance_seconds:
-                active_end_time = end_time
-                break
-                
-        if active_end_time:
-            remaining = int((active_end_time - now).total_seconds())
-            self.progress_window.update_content(remaining, self.advance_seconds)
-            if not self._is_showing:
-                self.progress_window.show_with_anim()
-                self._is_showing = True
-        else:
-            if self._is_showing:
-                self.progress_window.hide_with_anim()
+        # 如果正处于提醒区间
+        if self._is_showing and self._active_end_time:
+            remaining = (self._active_end_time - now).total_seconds()
+            
+            if remaining > 0:
+                # 计算进度：从 1.0 (100%) 平滑递减到 0.0 (0%)
+                progress = remaining / self.advance_seconds
+                self.window.progress_bar.setProgress(progress)
+            else:
+                # 倒计时结束，隐藏窗口并重置状态
+                self.window.hide_with_anim()
                 self._is_showing = False
+                self._active_end_time = None
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# 4. 程序入口
+# 5. 程序入口
 # ══════════════════════════════════════════════════════════════════════════════
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="极简屏幕顶端进度条提醒")
-    parser.add_argument(
-        "--time",
-        type=int,
-        default=60,
-        metavar="SECONDS",
-        help="提前多少秒显示进度条 (默认: 60)",
-    )
+    parser = argparse.ArgumentParser(description="极简屏幕顶端平滑进度条")
+    parser.add_argument("--time", type=int, default=60, metavar="SECONDS", help="提前多少秒显示")
     return parser.parse_args()
 
 def main() -> None:
     args = parse_args()
     if args.time <= 0:
-        print("错误：--time 必须为大于 0 的整数", file=sys.stderr)
         sys.exit(1)
 
     app = QApplication(sys.argv)
-    app.setQuitOnLastWindowClosed(False) # 后台静默运行
-
-    setTheme(Theme.AUTO)
-    if sys.platform in ("win32", "darwin"):
-        setThemeColor(getSystemAccentColor(), save=False)
+    app.setQuitOnLastWindowClosed(False)
 
     scheduler = TimeScheduler(args.time)
-    
     sys.exit(app.exec())
 
 if __name__ == "__main__":

@@ -1,9 +1,9 @@
 [project]
-name = "shutdowntool"
+name = "ClassReminder"
 version = "0.1.0"
-description = "Scheduled Shutdown Reminder Tool"
+description = "极简屏幕顶端平滑进度条下课提醒"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
-    "pyside6-fluent-widgets>=1.10.4",
+    "pyside6>=6.10.1",
 ]
