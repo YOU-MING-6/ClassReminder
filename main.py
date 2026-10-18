@@ -1,12 +1,13 @@
 """ClassEndTool — 极简屏幕顶端平滑进度条提醒。
 全黑底、纯白进度。鼠标穿透；进度条从 100% 平滑递减至 0%，倒计时结束后隐藏。
+支持通过 --offset 参数全局偏移时间（正数延迟，负数提前）。
 """
 
 from __future__ import annotations
 
 import argparse
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation, Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication, QPainter
@@ -18,7 +19,7 @@ from PySide6.QtWidgets import QApplication, QWidget
 
 CLASS_END_TIMES = [
     "07:25",
-    "08:40", "09:30", "10:20", "11:15","12:05",
+    "08:40", "09:30", "10:20", "11:15", "12:05",
     "14:45", "15:30", "16:20", "17:15",
     "19:20", "19:45", "20:30", "21:20", "22:25",
 ]
@@ -126,14 +127,14 @@ class TopProgressWindow(QWidget):
 # ══════════════════════════════════════════════════════════════════════════════
 
 class TimeScheduler(QWidget):
-    def __init__(self, advance_seconds: int) -> None:
+    def __init__(self, advance_seconds: int, offset_seconds: int = 0) -> None:
         super().__init__()
         self.advance_seconds = advance_seconds
         
-        # 解析今天的下课时间
+        # 解析今天的下课时间，并加上 offset 偏移量
         today = datetime.now().date()
         self.end_datetimes = [
-            datetime.combine(today, datetime.strptime(t, "%H:%M").time())
+            datetime.combine(today, datetime.strptime(t, "%H:%M").time()) + timedelta(seconds=offset_seconds)
             for t in CLASS_END_TIMES
         ]
 
@@ -181,7 +182,14 @@ class TimeScheduler(QWidget):
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="极简屏幕顶端平滑进度条")
-    parser.add_argument("--time", type=int, default=60, metavar="SECONDS", help="提前多少秒显示")
+    parser.add_argument(
+        "--time", type=int, default=60, metavar="SECONDS", 
+        help="提前多少秒显示进度条 (默认: 60)"
+    )
+    parser.add_argument(
+        "--offset", type=int, default=0, metavar="SECONDS", 
+        help="时间偏移(秒)。正数代表推迟(如30)，负数代表提前(如-30)。"
+    )
     return parser.parse_args()
 
 def main() -> None:
@@ -192,7 +200,8 @@ def main() -> None:
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
 
-    scheduler = TimeScheduler(args.time)
+    # 将 offset 参数传给调度器
+    scheduler = TimeScheduler(args.time, args.offset)
     sys.exit(app.exec())
 
 if __name__ == "__main__":
