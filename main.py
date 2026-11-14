@@ -1,6 +1,5 @@
 """ClassEndTool — 极简屏幕顶端平滑进度条提醒。
-全黑底、纯白进度。鼠标穿透；进度条从 100% 平滑递减至 0%，倒计时结束后隐藏。
-支持通过 --offset 参数全局偏移时间（正数延迟，负数提前）。
+渐变半透明遮罩，纯白进度。鼠标穿透；进度条从 100% 平滑递减至 0%。
 """
 
 from __future__ import annotations
@@ -10,7 +9,7 @@ import sys
 from datetime import datetime, timedelta
 
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation, Qt, QTimer
-from PySide6.QtGui import QColor, QGuiApplication, QPainter
+from PySide6.QtGui import QColor, QGuiApplication, QLinearGradient, QPainter
 from PySide6.QtWidgets import QApplication, QWidget
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -25,22 +24,21 @@ CLASS_END_TIMES = [
 ]
 
 BAR_HEIGHT = 3           # 白色进度条粗细
-BG_HEIGHT_EXTRA = 1      # 黑色背景向下多出的像素（总高度 = 3 + 1 = 4）
+MASK_HEIGHT = 10         # 渐变遮罩的总高度（包含进度条）
 ANIM_MS = 300            # 淡入淡出时间
 FPS = 60                 # 刷新率，60帧绝对平滑
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# 2. 纯手写平滑进度条（黑底白条）
+# 2. 纯手写平滑进度条（渐变遮罩）
 # ══════════════════════════════════════════════════════════════════════════════
 
 class SmoothProgressBar(QWidget):
-    """通过 QPainter 直接绘制，不受任何 UI 库控件限制，绝对平滑。"""
+    """通过 QPainter 直接绘制，背景为向下渐隐的黑色遮罩。"""
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._progress = 1.0  # 进度值 0.0 ~ 1.0
-        self._bg_color = QColor(0, 0, 0)       # 背景黑
         self._fg_color = QColor(255, 255, 255) # 进度白
 
     def setProgress(self, progress: float):
@@ -53,11 +51,18 @@ class SmoothProgressBar(QWidget):
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setPen(Qt.NoPen)
 
-        # 1. 绘制黑色背景铺满整个窗口（高度已包含多出的 1px）
-        painter.setBrush(self._bg_color)
+        # 1. 绘制向下渐隐的黑色遮罩
+        # 从 y=0 到 y=self.height() 进行垂直渐变
+        gradient = QLinearGradient(0, 0, 0, self.height())
+        # 顶部：黑色，透明度 180 (约 70% 不透明，可根据喜好调整)
+        gradient.setColorAt(0.0, QColor(0, 0, 0, 180)) 
+        # 底部：黑色，完全透明
+        gradient.setColorAt(1.0, QColor(0, 0, 0, 0))
+        
+        painter.setBrush(gradient)
         painter.drawRect(self.rect())
 
-        # 2. 绘制白色进度条（高度严格限制为 BAR_HEIGHT）
+        # 2. 绘制白色进度条（高度保持为 BAR_HEIGHT）
         if self._progress > 0:
             painter.setBrush(self._fg_color)
             width = int(self.width() * self._progress)
@@ -89,11 +94,10 @@ class TopProgressWindow(QWidget):
         screen = QGuiApplication.primaryScreen()
         if screen:
             geo = screen.geometry()
-            # 窗口总高度 = 进度条高度 + 向下多出的背景高度
-            total_height = BAR_HEIGHT + BG_HEIGHT_EXTRA
-            self.setGeometry(geo.x(), geo.y(), geo.width(), total_height)
+            # 窗口总高度直接使用遮罩高度
+            self.setGeometry(geo.x(), geo.y(), geo.width(), MASK_HEIGHT)
         else:
-            self.setFixedSize(1920, BAR_HEIGHT + BG_HEIGHT_EXTRA)
+            self.setFixedSize(1920, MASK_HEIGHT)
 
     def _init_content(self) -> None:
         self.progress_bar = SmoothProgressBar(self)
